@@ -5,6 +5,8 @@
 - Repetitive dives: `DivePlanInput.initialState`, `DivePlanResult.finalState` and
   `DiverState.afterSurfaceInterval`
 - `requiresDeco` accepts an `initialState`
+- Dives at altitude: a `surfacePressure` parameter across the API,
+  `surfacePressureAtAltitude` and `DiverState.newlyArrived`
 
 ## 1.0.0
 

@@ -24,8 +24,53 @@ const double waterVaporPressure = 0.0627;
 /// CO2 pressure in lungs (bar) - respiratory quotient adjustment
 const double respiratoryQuotient = 0.01;
 
-/// Surface pressure (bar)
+/// Surface pressure at sea level used by default (bar)
 const double surfacePressure = 1.0;
+
+/// Default for parameters named `surfacePressure`, which shadow the constant
+const double defaultSurfacePressure = surfacePressure;
+
+/// Lowest supported surface pressure (bar), about 7000 m above sea level
+const double minSurfacePressure = 0.4;
+
+/// Highest supported surface pressure (bar), below sea level such as the Dead Sea
+const double maxSurfacePressure = 1.2;
+
+/// Mean sea level pressure in the standard atmosphere (bar)
+const double standardSeaLevelPressure = 1.01325;
+
+/// Oxygen fraction in air
+const double airOxygenFraction = 0.21;
+
+/// Surface pressure (bar) at an altitude, from the ISA standard atmosphere
+///
+/// Weather shifts the real value by a few percent, so prefer a barometer reading.
+/// Throws [ArgumentError] outside -500 to 7000 m.
+double surfacePressureAtAltitude(double altitudeMeters) {
+  if (!(altitudeMeters >= -500 && altitudeMeters <= 7000)) {
+    throw ArgumentError('Altitude must be between -500 and 7000 m');
+  }
+  const lapseFactor = 2.25577e-5; // temperature lapse / sea level temperature
+  const exponent = 5.25588; // g * M / (R * temperature lapse)
+  return standardSeaLevelPressure *
+      math.pow(1 - lapseFactor * altitudeMeters, exponent);
+}
+
+/// Validation error for a surface pressure, or null if it is supported
+String? validateSurfacePressure(double pressure) {
+  if (pressure >= minSurfacePressure && pressure <= maxSurfacePressure) {
+    return null;
+  }
+  return 'Surface pressure must be between $minSurfacePressure and '
+      '$maxSurfacePressure bar';
+}
+
+/// Lowest ppO2 accepted at a given surface pressure (bar)
+///
+/// Air itself falls below [minBreathablePpO2] above roughly 1400 m, so a gas is
+/// also accepted when it is no leaner than the air at the surface.
+double minPpO2AtSurfacePressure(double surfacePressure) =>
+    math.min(minBreathablePpO2, airOxygenFraction * surfacePressure);
 
 /// Water density setting for depth/pressure calculations
 enum WaterDensity {
@@ -48,10 +93,17 @@ enum WaterDensity {
   const WaterDensity(this.barPerMeter);
 
   /// Convert depth (meters) to ambient pressure (bar)
-  double depthToPressure(double depth) => depth * barPerMeter + surfacePressure;
+  double depthToPressure(
+    double depth, {
+    double surfacePressure = defaultSurfacePressure,
+  }) =>
+      depth * barPerMeter + surfacePressure;
 
   /// Convert ambient pressure (bar) to depth (meters)
-  double pressureToDepth(double pressure) =>
+  double pressureToDepth(
+    double pressure, {
+    double surfacePressure = defaultSurfacePressure,
+  }) =>
       (pressure - surfacePressure) / barPerMeter;
 }
 

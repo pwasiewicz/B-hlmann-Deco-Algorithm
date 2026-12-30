@@ -28,11 +28,15 @@ class BuhlmannAlgorithm {
     double ascentRate = defaultAscentRate,
     DiverState? initialState,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     if (!(ascentRate > 0)) {
       throw ArgumentError('Ascent rate must be positive');
     }
-    final state = initialState ?? DiverState.surfaceSaturated();
+    final pressureError = validateSurfacePressure(surfacePressure);
+    if (pressureError != null) throw ArgumentError(pressureError);
+    final state = initialState ??
+        DiverState.newlyArrived(surfacePressure: surfacePressure);
 
     // Simulate descent
     final diver = state.loadDepthChange(
@@ -41,6 +45,7 @@ class BuhlmannAlgorithm {
       rate: defaultDescentRate,
       gas: gas,
       waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
     );
 
     // Calculate NDL from this point
@@ -50,6 +55,7 @@ class BuhlmannAlgorithm {
       gfHigh: gfHigh,
       ascentRate: ascentRate,
       waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
     );
   }
 
@@ -66,7 +72,9 @@ class BuhlmannAlgorithm {
 
     final state = _ScheduleState(
       waterDensity: input.waterDensity,
-      diver: input.initialState ?? DiverState.surfaceSaturated(),
+      surfacePressure: input.surfacePressure,
+      diver: input.initialState ??
+          DiverState.newlyArrived(surfacePressure: input.surfacePressure),
       currentGas: input.travelGas,
     );
 
@@ -74,8 +82,11 @@ class BuhlmannAlgorithm {
     _simulateBottomProfile(input: input, state: state);
 
     final ttsStart = state.runtime;
-    final firstStopDepth =
-        state.diver.ceilingStop(input.gfLow, waterDensity: state.waterDensity);
+    final firstStopDepth = state.diver.ceilingStop(
+      input.gfLow,
+      waterDensity: state.waterDensity,
+      surfacePressure: state.surfacePressure,
+    );
 
     // Stage 2: ascend from last level to first required stop (or directly to surface).
     _ascendToFirstStop(
@@ -110,8 +121,8 @@ class BuhlmannAlgorithm {
       final error = segment.gas.validateAtDepth(
         depth,
         maxPpO2: double.infinity,
-        minPpO2: minBreathablePpO2 - comparisonTolerance,
         waterDensity: state.waterDensity,
+        surfacePressure: state.surfacePressure,
       );
       if (error != null) {
         throw ArgumentError(
@@ -131,7 +142,11 @@ class BuhlmannAlgorithm {
     for (final level in input.effectiveLevels) {
       final isDescending = level.depth > state.currentDepth;
       if (isDescending) {
-        _maybeSwitchToBottomForDescent(level: level, input: input, state: state);
+        _maybeSwitchToBottomForDescent(
+          level: level,
+          input: input,
+          state: state,
+        );
       }
 
       _transitTo(depth: level.depth, input: input, state: state);
@@ -145,15 +160,18 @@ class BuhlmannAlgorithm {
         minutes: level.time,
         gas: state.currentGas,
         waterDensity: state.waterDensity,
+        surfacePressure: state.surfacePressure,
       );
-      state.segments.add(DiveSegment(
-        type: SegmentType.bottom,
-        startRuntime: state.runtime,
-        endRuntime: state.runtime + level.time,
-        startDepth: level.depth,
-        endDepth: level.depth,
-        gas: state.currentGas,
-      ),);
+      state.segments.add(
+        DiveSegment(
+          type: SegmentType.bottom,
+          startRuntime: state.runtime,
+          endRuntime: state.runtime + level.time,
+          startDepth: level.depth,
+          endDepth: level.depth,
+          gas: state.currentGas,
+        ),
+      );
       state.runtime += level.time;
     }
   }
@@ -175,15 +193,18 @@ class BuhlmannAlgorithm {
       rate: rate,
       gas: state.currentGas,
       waterDensity: state.waterDensity,
+      surfacePressure: state.surfacePressure,
     );
-    state.segments.add(DiveSegment(
-      type: isDescending ? SegmentType.descent : SegmentType.ascent,
-      startRuntime: state.runtime,
-      endRuntime: state.runtime + transitTime,
-      startDepth: state.currentDepth,
-      endDepth: depth,
-      gas: state.currentGas,
-    ),);
+    state.segments.add(
+      DiveSegment(
+        type: isDescending ? SegmentType.descent : SegmentType.ascent,
+        startRuntime: state.runtime,
+        endRuntime: state.runtime + transitTime,
+        startDepth: state.currentDepth,
+        endDepth: depth,
+        gas: state.currentGas,
+      ),
+    );
     state.runtime += transitTime;
     state.currentDepth = depth;
   }
@@ -194,12 +215,19 @@ class BuhlmannAlgorithm {
     required _ScheduleState state,
   }) {
     // Only switch when current gas is no longer safe for target depth.
-    final currentMod =
-        state.currentGas.mod(maxPpO2: 1.4, waterDensity: state.waterDensity);
+    final currentMod = state.currentGas.mod(
+      maxPpO2: 1.4,
+      waterDensity: state.waterDensity,
+      surfacePressure: state.surfacePressure,
+    );
     if (level.depth <= currentMod) return;
 
     final bottomGas = level.gas ?? input.bottomGas;
-    final bottomMod = bottomGas.mod(maxPpO2: 1.4, waterDensity: state.waterDensity);
+    final bottomMod = bottomGas.mod(
+      maxPpO2: 1.4,
+      waterDensity: state.waterDensity,
+      surfacePressure: state.surfacePressure,
+    );
     if (state.currentDepth <= bottomMod) {
       _descendUntilBreathable(
         newGas: bottomGas,
@@ -221,10 +249,18 @@ class BuhlmannAlgorithm {
     required _ScheduleState state,
   }) {
     final water = state.waterDensity;
-    final ppO2 = newGas.ppO2(state.currentDepth, waterDensity: water);
-    if (ppO2 >= minBreathablePpO2 - comparisonTolerance) return;
+    final ppO2 = newGas.ppO2(
+      state.currentDepth,
+      waterDensity: water,
+      surfacePressure: state.surfacePressure,
+    );
+    final minPpO2 = minPpO2AtSurfacePressure(state.surfacePressure);
+    if (ppO2 >= minPpO2 - comparisonTolerance) return;
 
-    final minDepth = water.pressureToDepth(minBreathablePpO2 / newGas.fO2);
+    final minDepth = water.pressureToDepth(
+      minPpO2 / newGas.fO2,
+      surfacePressure: state.surfacePressure,
+    );
     var switchDepth =
         ((minDepth - comparisonTolerance) / stopInterval).ceil() * stopInterval;
     for (final gs in input.gases) {
@@ -234,7 +270,11 @@ class BuhlmannAlgorithm {
     }
     switchDepth = math.min(switchDepth, level.depth);
 
-    final currentMod = state.currentGas.mod(maxPpO2: 1.4, waterDensity: water);
+    final currentMod = state.currentGas.mod(
+      maxPpO2: 1.4,
+      waterDensity: water,
+      surfacePressure: state.surfacePressure,
+    );
     if (switchDepth > currentMod) {
       throw ArgumentError(
         'Invalid dive plan: travel gas ${state.currentGas.name} cannot be used '
@@ -254,8 +294,11 @@ class BuhlmannAlgorithm {
     if (plannedLevelGas == null || plannedLevelGas == state.currentGas) {
       return;
     }
-    final levelGasMod =
-        plannedLevelGas.mod(maxPpO2: 1.4, waterDensity: state.waterDensity);
+    final levelGasMod = plannedLevelGas.mod(
+      maxPpO2: 1.4,
+      waterDensity: state.waterDensity,
+      surfacePressure: state.surfacePressure,
+    );
     if (state.currentDepth <= levelGasMod) {
       _doGasSwitch(state: state, newGas: plannedLevelGas);
     }
@@ -279,7 +322,8 @@ class BuhlmannAlgorithm {
 
       var ascentTarget = initialTarget;
       for (final gs in input.decoGases) {
-        if (gs.switchDepth > initialTarget && gs.switchDepth < state.currentDepth) {
+        if (gs.switchDepth > initialTarget &&
+            gs.switchDepth < state.currentDepth) {
           if (gs.switchDepth > ascentTarget) {
             ascentTarget = gs.switchDepth;
           }
@@ -293,15 +337,18 @@ class BuhlmannAlgorithm {
         rate: input.ascentRate,
         gas: state.currentGas,
         waterDensity: state.waterDensity,
+        surfacePressure: state.surfacePressure,
       );
-      state.segments.add(DiveSegment(
-        type: SegmentType.ascent,
-        startRuntime: state.runtime,
-        endRuntime: state.runtime + ascentTime,
-        startDepth: state.currentDepth,
-        endDepth: ascentTarget,
-        gas: state.currentGas,
-      ),);
+      state.segments.add(
+        DiveSegment(
+          type: SegmentType.ascent,
+          startRuntime: state.runtime,
+          endRuntime: state.runtime + ascentTime,
+          startDepth: state.currentDepth,
+          endDepth: ascentTarget,
+          gas: state.currentGas,
+        ),
+      );
       state.runtime += ascentTime;
       state.currentDepth = ascentTarget;
     }
@@ -318,8 +365,9 @@ class BuhlmannAlgorithm {
     var pendingAscentRuntime = state.runtime;
 
     while (state.currentDepth > 0) {
-      final double nextStop =
-          state.currentDepth <= input.lastStopDepth ? 0.0 : state.currentDepth - 3.0;
+      final double nextStop = state.currentDepth <= input.lastStopDepth
+          ? 0.0
+          : state.currentDepth - 3.0;
 
       final gfNext = _interpolateGf(
         currentDepth: nextStop,
@@ -334,7 +382,11 @@ class BuhlmannAlgorithm {
           newDecoGas != state.currentGas &&
           newDecoGas.fO2 > state.currentGas.fO2;
 
-      final ceiling = state.diver.ceilingStop(gfNext, waterDensity: state.waterDensity);
+      final ceiling = state.diver.ceilingStop(
+        gfNext,
+        waterDensity: state.waterDensity,
+        surfacePressure: state.surfacePressure,
+      );
       // With a gas switch pending, stop time is calculated on the new gas below.
       if (!doGasSwitch && ceiling > nextStop) {
         stopTime = _calculateStopTime(
@@ -346,19 +398,22 @@ class BuhlmannAlgorithm {
           gfLow: input.gfLow,
           gfHigh: input.gfHigh,
           waterDensity: state.waterDensity,
+          surfacePressure: state.surfacePressure,
         );
       }
 
       final needsStop = doGasSwitch || stopTime > 0 || nextStop == 0;
       if (needsStop && pendingAscentStart > state.currentDepth) {
-        state.segments.add(DiveSegment(
-          type: SegmentType.ascent,
-          startRuntime: pendingAscentRuntime,
-          endRuntime: state.runtime,
-          startDepth: pendingAscentStart,
-          endDepth: state.currentDepth,
-          gas: state.currentGas,
-        ),);
+        state.segments.add(
+          DiveSegment(
+            type: SegmentType.ascent,
+            startRuntime: pendingAscentRuntime,
+            endRuntime: state.runtime,
+            startDepth: pendingAscentStart,
+            endDepth: state.currentDepth,
+            gas: state.currentGas,
+          ),
+        );
         pendingAscentStart = state.currentDepth;
         pendingAscentRuntime = state.runtime;
       }
@@ -367,8 +422,11 @@ class BuhlmannAlgorithm {
         _doGasSwitch(state: state, newGas: newDecoGas);
         pendingAscentRuntime = state.runtime;
 
-        final newCeiling =
-            state.diver.ceilingStop(gfNext, waterDensity: state.waterDensity);
+        final newCeiling = state.diver.ceilingStop(
+          gfNext,
+          waterDensity: state.waterDensity,
+          surfacePressure: state.surfacePressure,
+        );
         if (newCeiling > nextStop) {
           stopTime = _calculateStopTime(
             diver: state.diver,
@@ -379,28 +437,35 @@ class BuhlmannAlgorithm {
             gfLow: input.gfLow,
             gfHigh: input.gfHigh,
             waterDensity: state.waterDensity,
+            surfacePressure: state.surfacePressure,
           );
         }
       }
 
       if (stopTime > 0) {
-        final ceilingBefore =
-            state.diver.ceilingDepth(gfNext, waterDensity: state.waterDensity);
+        final ceilingBefore = state.diver.ceilingDepth(
+          gfNext,
+          waterDensity: state.waterDensity,
+          surfacePressure: state.surfacePressure,
+        );
         state.diver = state.diver.loadConstantDepth(
           depth: state.currentDepth,
           minutes: stopTime,
           gas: state.currentGas,
           waterDensity: state.waterDensity,
+          surfacePressure: state.surfacePressure,
         );
-        state.segments.add(DiveSegment(
-          type: SegmentType.decoStop,
-          startRuntime: state.runtime,
-          endRuntime: state.runtime + stopTime,
-          startDepth: state.currentDepth,
-          endDepth: state.currentDepth,
-          gas: state.currentGas,
-          ceiling: ceilingBefore,
-        ),);
+        state.segments.add(
+          DiveSegment(
+            type: SegmentType.decoStop,
+            startRuntime: state.runtime,
+            endRuntime: state.runtime + stopTime,
+            startDepth: state.currentDepth,
+            endDepth: state.currentDepth,
+            gas: state.currentGas,
+            ceiling: ceilingBefore,
+          ),
+        );
         state.runtime += stopTime;
         pendingAscentRuntime = state.runtime;
       }
@@ -412,25 +477,29 @@ class BuhlmannAlgorithm {
         rate: input.ascentRate,
         gas: state.currentGas,
         waterDensity: state.waterDensity,
+        surfacePressure: state.surfacePressure,
       );
       state.runtime += ascentTime;
       state.currentDepth = nextStop;
 
       if (state.segments.length > 200) {
-        throw StateError('Too many segments (${state.segments.length}) - algorithm error. '
+        throw StateError(
+            'Too many segments (${state.segments.length}) - algorithm error. '
             'Runtime: ${state.runtime}, Depth: ${state.currentDepth}');
       }
     }
 
     if (pendingAscentStart > 0) {
-      state.segments.add(DiveSegment(
-        type: SegmentType.ascent,
-        startRuntime: pendingAscentRuntime,
-        endRuntime: state.runtime,
-        startDepth: pendingAscentStart,
-        endDepth: 0,
-        gas: state.currentGas,
-      ),);
+      state.segments.add(
+        DiveSegment(
+          type: SegmentType.ascent,
+          startRuntime: pendingAscentRuntime,
+          endRuntime: state.runtime,
+          startDepth: pendingAscentStart,
+          endDepth: 0,
+          gas: state.currentGas,
+        ),
+      );
     }
   }
 
@@ -439,20 +508,23 @@ class BuhlmannAlgorithm {
     required Gas newGas,
   }) {
     // Planner model: switching gas costs 1 minute at constant depth.
-    state.segments.add(DiveSegment(
-      type: SegmentType.gasSwitch,
-      startRuntime: state.runtime,
-      endRuntime: state.runtime + 1,
-      startDepth: state.currentDepth,
-      endDepth: state.currentDepth,
-      gas: newGas,
-    ),);
+    state.segments.add(
+      DiveSegment(
+        type: SegmentType.gasSwitch,
+        startRuntime: state.runtime,
+        endRuntime: state.runtime + 1,
+        startDepth: state.currentDepth,
+        endDepth: state.currentDepth,
+        gas: newGas,
+      ),
+    );
     state.runtime += 1;
     state.diver = state.diver.loadConstantDepth(
       depth: state.currentDepth,
       minutes: 1,
       gas: newGas,
       waterDensity: state.waterDensity,
+      surfacePressure: state.surfacePressure,
     );
     state.currentGas = newGas;
   }
@@ -538,7 +610,11 @@ class BuhlmannAlgorithm {
       // Only consider deco gases
       if (gs.type != GasType.deco) continue;
 
-      final mod = gs.gas.mod(maxPpO2: 1.6, waterDensity: input.waterDensity);
+      final mod = gs.gas.mod(
+        maxPpO2: 1.6,
+        waterDensity: input.waterDensity,
+        surfacePressure: input.surfacePressure,
+      );
       // Deco gas is available when:
       // 1. We're at or above its switch depth (ascending past it)
       // 2. We're within its MOD
@@ -565,6 +641,7 @@ class BuhlmannAlgorithm {
     required double gfLow,
     required double gfHigh,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     var state = diver;
     var minutes = 0.0;
@@ -580,10 +657,19 @@ class BuhlmannAlgorithm {
 
     while (minutes < maxStopMinutes) {
       state = state.loadConstantDepth(
-          depth: depth, minutes: step, gas: gas, waterDensity: waterDensity,);
+        depth: depth,
+        minutes: step,
+        gas: gas,
+        waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
+      );
       minutes += step;
 
-      final ceiling = state.ceilingStop(targetGf, waterDensity: waterDensity);
+      final ceiling = state.ceilingStop(
+        targetGf,
+        waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
+      );
       if (ceiling <= nextStop) {
         return minutes.ceil().toDouble();
       }
@@ -604,6 +690,7 @@ class BuhlmannAlgorithm {
     double ascentRate = defaultAscentRate,
     DiverState? initialState,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     final ndl = calculateNdl(
       depth: depth,
@@ -612,6 +699,7 @@ class BuhlmannAlgorithm {
       ascentRate: ascentRate,
       initialState: initialState,
       waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
     );
     return bottomTime > ndl;
   }
@@ -620,6 +708,7 @@ class BuhlmannAlgorithm {
 class _ScheduleState {
   // Mutable state holder used while building a single dive schedule.
   final WaterDensity waterDensity;
+  final double surfacePressure;
   final List<DiveSegment> segments = <DiveSegment>[];
   DiverState diver;
   double runtime = 0.0;
@@ -632,6 +721,7 @@ class _ScheduleState {
 
   _ScheduleState({
     required this.waterDensity,
+    required this.surfacePressure,
     required this.diver,
     required this.currentGas,
   })  : lastLevelArrival = diver,

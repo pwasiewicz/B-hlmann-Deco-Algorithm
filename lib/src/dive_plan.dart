@@ -26,7 +26,8 @@ class DiveLevel {
   });
 
   @override
-  String toString() => 'DiveLevel(${depth}m for ${time}min${gas != null ? ' on ${gas!.name}' : ''})';
+  String toString() =>
+      'DiveLevel(${depth}m for ${time}min${gas != null ? ' on ${gas!.name}' : ''})';
 }
 
 /// Input parameters for dive planning
@@ -64,10 +65,16 @@ class DivePlanInput {
   /// Water density for depth/pressure calculations
   final WaterDensity waterDensity;
 
+  /// Atmospheric pressure at the surface (bar)
+  ///
+  /// Use [surfacePressureAtAltitude] to derive it from an altitude.
+  final double surfacePressure;
+
   /// Tissue state at the start of the dive
   ///
   /// For a repetitive dive, pass [DivePlanResult.finalState] of the previous
-  /// dive after [DiverState.afterSurfaceInterval]. Null means a first dive.
+  /// dive after [DiverState.afterSurfaceInterval]. Null means a first
+  /// dive by a diver who has just arrived from sea level.
   final DiverState? initialState;
 
   /// Create dive plan with multi-level profile
@@ -80,6 +87,7 @@ class DivePlanInput {
     this.ascentRate = defaultAscentRate,
     this.lastStopDepth = 3.0,
     this.waterDensity = defaultWaterDensity,
+    this.surfacePressure = defaultSurfacePressure,
     this.initialState,
   })  : _depth = null,
         _bottomTime = null;
@@ -95,6 +103,7 @@ class DivePlanInput {
     this.ascentRate = defaultAscentRate,
     this.lastStopDepth = 3.0,
     this.waterDensity = defaultWaterDensity,
+    this.surfacePressure = defaultSurfacePressure,
     this.initialState,
   })  : _depth = depth,
         _bottomTime = bottomTime,
@@ -137,7 +146,8 @@ class DivePlanInput {
     double selectedMod = double.infinity;
 
     for (final gs in gases) {
-      final mod = gs.gas.mod(waterDensity: waterDensity);
+      final mod = gs.gas
+          .mod(waterDensity: waterDensity, surfacePressure: surfacePressure);
       if (depth <= mod && depth >= gs.switchDepth && mod < selectedMod) {
         selectedGas = gs.gas;
         selectedMod = mod;
@@ -183,7 +193,11 @@ class DivePlanInput {
   Gas gasForDescent(double targetDepth) {
     // During descent, use travel gas (or bottom gas if no travel)
     final travel = travelGas;
-    final travelMod = travel.mod(maxPpO2: 1.4, waterDensity: waterDensity);
+    final travelMod = travel.mod(
+      maxPpO2: 1.4,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
 
     // If travel gas works for this depth, use it
     if (targetDepth <= travelMod) {
@@ -203,7 +217,11 @@ class DivePlanInput {
 
     for (final gs in decoGases) {
       if (currentDepth <= gs.switchDepth &&
-          gs.isUsableAt(currentDepth, waterDensity: waterDensity)) {
+          gs.isUsableAt(
+            currentDepth,
+            waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
+          )) {
         if (gs.gas.fO2 > bestO2) {
           bestDeco = gs.gas;
           bestO2 = gs.gas.fO2;
@@ -234,8 +252,11 @@ class DivePlanInput {
       if (level.gas == null && gases.isEmpty) continue;
       // Validate gas at this depth
       final gasForLevel = level.gas ?? gasAtDepth(level.depth);
-      final gasError = gasForLevel.validateAtDepth(level.depth,
-          waterDensity: waterDensity,);
+      final gasError = gasForLevel.validateAtDepth(
+        level.depth,
+        waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
+      );
       if (gasError != null) {
         errors.add('Level ${i + 1}: $gasError');
       }
@@ -250,6 +271,8 @@ class DivePlanInput {
     if (gfLow > gfHigh) {
       errors.add('GF Low cannot be greater than GF High');
     }
+    final pressureError = validateSurfacePressure(surfacePressure);
+    if (pressureError != null) errors.add(pressureError);
     // Negated so that NaN is rejected too
     if (!(descentRate > 0)) {
       errors.add('Descent rate must be positive');
@@ -271,8 +294,11 @@ class DivePlanInput {
   List<String> _validateSurfaceGases(List<DiveLevel> levels) {
     final errors = <String>[];
 
-    final descentError =
-        travelGas.validateAtDepth(0, waterDensity: waterDensity);
+    final descentError = travelGas.validateAtDepth(
+      0,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
     if (descentError != null) {
       errors.add('Descent from surface on ${travelGas.name}: $descentError');
     }
@@ -281,8 +307,11 @@ class DivePlanInput {
     final lastLevelGas = levels.map((l) => l.gas).whereType<Gas>().lastOrNull;
     final ascentGas =
         decoGases.isEmpty ? lastLevelGas ?? bottomGas : gasForAscent(0);
-    final ascentError =
-        ascentGas.validateAtDepth(0, waterDensity: waterDensity);
+    final ascentError = ascentGas.validateAtDepth(
+      0,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
     if (ascentError != null) {
       errors.add('Ascent to surface on ${ascentGas.name}: $ascentError');
     }
@@ -324,10 +353,18 @@ class GasSwitch {
   });
 
   /// Check if this gas can be used at given depth (MOD check)
-  bool isUsableAt(double depth,
-      {double maxPpO2 = 1.6,
-      WaterDensity waterDensity = defaultWaterDensity,}) {
-    return depth <= gas.mod(maxPpO2: maxPpO2, waterDensity: waterDensity);
+  bool isUsableAt(
+    double depth, {
+    double maxPpO2 = 1.6,
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    return depth <=
+        gas.mod(
+          maxPpO2: maxPpO2,
+          waterDensity: waterDensity,
+          surfacePressure: surfacePressure,
+        );
   }
 
   @override
@@ -354,8 +391,7 @@ class DivePlanResult {
       segments.where((s) => s.type == SegmentType.decoStop).toList();
 
   /// Total decompression time
-  double get totalDecoTime =>
-      decoStops.fold(0.0, (sum, s) => sum + s.duration);
+  double get totalDecoTime => decoStops.fold(0.0, (sum, s) => sum + s.duration);
 
   /// Does this dive require decompression stops?
   bool get requiresDeco => decoStops.isNotEmpty;
@@ -377,6 +413,7 @@ class DivePlanResult {
       gfHigh: input.gfHigh,
       ascentRate: input.ascentRate,
       waterDensity: input.waterDensity,
+      surfacePressure: input.surfacePressure,
     );
   }
 
@@ -409,8 +446,12 @@ class DivePlanResult {
   String toString() {
     final buffer = StringBuffer();
     buffer.writeln('Dive Plan: ${input.depth}m for ${input.bottomTime}min');
-    buffer.writeln('GF: ${(input.gfLow * 100).round()}/${(input.gfHigh * 100).round()}');
-    buffer.writeln('Runtime: ${runtime.toStringAsFixed(0)}min, TTS: ${tts.toStringAsFixed(0)}min');
+    buffer.writeln(
+      'GF: ${(input.gfLow * 100).round()}/${(input.gfHigh * 100).round()}',
+    );
+    buffer.writeln(
+      'Runtime: ${runtime.toStringAsFixed(0)}min, TTS: ${tts.toStringAsFixed(0)}min',
+    );
     buffer.writeln('');
     buffer.writeln('Profile:');
     for (final segment in segments) {

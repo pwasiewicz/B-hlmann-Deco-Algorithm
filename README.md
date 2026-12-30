@@ -19,6 +19,7 @@ in Flutter apps, on servers and in command-line tools.
 - Travel, bottom and deco gases
 - Multi-level profiles, with an optional gas per level
 - Repetitive dives with surface intervals
+- Dives at altitude
 - Fresh, EN13319 and salt water
 
 ## Installation
@@ -133,18 +134,44 @@ final second = algorithm.calculateDecoSchedule(
 
 `calculateNdl` and `requiresDeco` accept the same `initialState`.
 
+### Altitude
+
+Set the surface pressure from a barometer, or estimate it from the altitude in metres:
+
+```dart
+final plan = algorithm.calculateDecoSchedule(
+  DivePlanInput(
+    depth: 30,
+    bottomTime: 20,
+    gfLow: 0.30,
+    gfHigh: 0.70,
+    gases: [GasSwitch(gas: Gas.air)],
+    waterDensity: WaterDensity.fresh,
+    surfacePressure: surfacePressureAtAltitude(1500),
+  ),
+);
+```
+
+By default the diver has just arrived from sea level, which gives longer stops. For
+someone acclimatized over several days, pass
+`initialState: DiverState.surfaceSaturated(surfacePressure: pressure)`.
+
+For repetitive dives at altitude, also pass `surfacePressure` to
+`afterSurfaceInterval`. Depths are real depths in metres. A depth gauge calibrated
+for sea level can read differently at altitude.
+
 You can run the example with `dart run example/buhlmann_example.dart`.
 
 ## How it plans
 
 | Setting | Value |
 |---|---|
-| Surface pressure | 1.0 bar |
+| Surface pressure | 1.0 bar by default, 0.4 to 1.2 bar supported |
 | Descent / ascent rate | 20 / 9 m/min by default |
 | Stops | every 3 m, whole minutes, last stop at 3 m by default |
 | Gas switch | adds 1 minute at constant depth |
 | Maximum ppO2 | 1.4 bar on descent and at depth, 1.6 bar for deco gases |
-| Minimum ppO2 | 0.18 bar |
+| Minimum ppO2 | 0.18 bar, or that of air at the surface if lower |
 | Water | EN13319 by default |
 
 GF low applies at the first stop and rises linearly to GF high at the surface.
@@ -161,7 +188,11 @@ They compare within tolerances, since planners distribute shallow stop time diff
 
 ## Known limitations
 
-- **Schedules assume a dive at sea level.** Altitude is not supported.
+- **Altitude and repetitive schedules have not been compared with other planners.**
+  They are tested for internal consistency and against an independent simulation of
+  the same model.
+- **No flying or altitude-change planning.** The library does not tell you when it is
+  safe to fly or drive to a higher altitude after a dive.
 - **Open circuit only.** There is no CCR or SCR support, and no CNS/OTU or gas
   consumption tracking.
 - **No saturation dives.** Plans with a stop longer than 300 minutes are rejected.

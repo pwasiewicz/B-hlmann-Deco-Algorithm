@@ -19,11 +19,34 @@ class DiverState {
   const DiverState._(this.compartments);
 
   /// Create a diver saturated at surface breathing air
-  factory DiverState.surfaceSaturated() {
+  ///
+  /// With a [surfacePressure] below sea level this is a diver acclimatized to
+  /// that altitude, which takes days. See [DiverState.newlyArrived] otherwise.
+  factory DiverState.surfaceSaturated({
+    double surfacePressure = defaultSurfacePressure,
+  }) {
     final compartments = zhl16cCompartments
-        .map((data) => TissueCompartment.saturatedAtSurface(data))
+        .map(
+          (data) => TissueCompartment.saturatedAtSurface(
+            data,
+            surfacePressure: surfacePressure,
+          ),
+        )
         .toList();
     return DiverState._(compartments);
+  }
+
+  /// Create a diver who has just arrived at [surfacePressure] from sea level
+  ///
+  /// Tissues still hold the nitrogen from sea level, so schedules are longer
+  /// than for an acclimatized diver. This is the default state for a first dive.
+  factory DiverState.newlyArrived({
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final saturation = surfacePressure < defaultSurfacePressure
+        ? standardSeaLevelPressure
+        : surfacePressure;
+    return DiverState.surfaceSaturated(surfacePressure: saturation);
   }
 
   /// Create diver state from existing compartments
@@ -35,38 +58,74 @@ class DiverState {
   /// Get the leading (controlling) compartment at given depth with GF
   ///
   /// Returns the compartment with the highest ceiling
-  TissueCompartment leadingCompartment(double gf,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
-    return compartments.reduce((a, b) =>
-        a.ceilingDepth(gf, waterDensity: waterDensity) >
-                b.ceilingDepth(gf, waterDensity: waterDensity)
-            ? a
-            : b,);
+  TissueCompartment leadingCompartment(
+    double gf, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    return compartments.reduce(
+      (a, b) => a.ceilingDepth(
+                gf,
+                waterDensity: waterDensity,
+                surfacePressure: surfacePressure,
+              ) >
+              b.ceilingDepth(
+                gf,
+                waterDensity: waterDensity,
+                surfacePressure: surfacePressure,
+              )
+          ? a
+          : b,
+    );
   }
 
   /// Get ceiling depth (minimum safe depth) across all compartments
   ///
   /// [gf] - Gradient factor to use
   /// [waterDensity] - Water density for pressure calculation
-  double ceilingDepth(double gf,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
+  double ceilingDepth(
+    double gf, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
     return compartments
-        .map((c) => c.ceilingDepth(gf, waterDensity: waterDensity))
+        .map(
+          (c) => c.ceilingDepth(
+            gf,
+            waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
+          ),
+        )
         .reduce((a, b) => math.max(a, b));
   }
 
   /// Get ceiling depth rounded up to next 3m stop
-  double ceilingStop(double gf,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
-    final ceiling = ceilingDepth(gf, waterDensity: waterDensity);
+  double ceilingStop(
+    double gf, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final ceiling = ceilingDepth(
+      gf,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
     if (ceiling <= 0) return 0;
     return (ceiling / 3).ceil() * 3.0;
   }
 
   /// Check if diver can safely ascend to surface
-  bool canSurface(double gf,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
-    return ceilingDepth(gf, waterDensity: waterDensity) <= 0;
+  bool canSurface(
+    double gf, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    return ceilingDepth(
+          gf,
+          waterDensity: waterDensity,
+          surfacePressure: surfacePressure,
+        ) <=
+        0;
   }
 
   /// Check if diver can ascend directly to surface with no stops.
@@ -79,9 +138,14 @@ class DiverState {
     required double gf,
     double ascentRate = defaultAscentRate,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     if (startDepth <= 0) {
-      return canSurface(gf, waterDensity: waterDensity);
+      return canSurface(
+        gf,
+        waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
+      );
     }
 
     var state = this;
@@ -89,7 +153,12 @@ class DiverState {
 
     // If current state already violates ceiling at this depth, no-stop ascent
     // is not possible.
-    if (state.ceilingDepth(gf, waterDensity: waterDensity) > currentDepth) {
+    if (state.ceilingDepth(
+          gf,
+          waterDensity: waterDensity,
+          surfacePressure: surfacePressure,
+        ) >
+        currentDepth) {
       return false;
     }
 
@@ -105,10 +174,15 @@ class DiverState {
         rate: ascentRate,
         gas: gas,
         waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
       );
       currentDepth = nextDepth;
 
-      if (state.ceilingDepth(gf, waterDensity: waterDensity) >
+      if (state.ceilingDepth(
+            gf,
+            waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
+          ) >
           currentDepth + tolerance) {
         return false;
       }
@@ -118,9 +192,13 @@ class DiverState {
   }
 
   /// Maximum gradient across all compartments at given depth
-  double maxGradient(double depth,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
-    final ambientPressure = waterDensity.depthToPressure(depth);
+  double maxGradient(
+    double depth, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final ambientPressure =
+        waterDensity.depthToPressure(depth, surfacePressure: surfacePressure);
     return compartments
         .map((c) => c.currentGradient(ambientPressure))
         .reduce((a, b) => math.max(a, b));
@@ -136,6 +214,7 @@ class DiverState {
     required double gfHigh,
     double ascentRate = defaultAscentRate,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     // NDL is the maximum bottom time that still allows direct ascent to
     // surface (no mandatory stops) at the selected ascent rate and GF.
@@ -145,6 +224,7 @@ class DiverState {
       gf: gfHigh,
       ascentRate: ascentRate,
       waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
     )) {
       return 0.0;
     }
@@ -161,6 +241,7 @@ class DiverState {
         minutes: coarseStep,
         gas: gas,
         waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
       );
 
       final nextElapsed = elapsed + coarseStep;
@@ -170,6 +251,7 @@ class DiverState {
         gf: gfHigh,
         ascentRate: ascentRate,
         waterDensity: waterDensity,
+        surfacePressure: surfacePressure,
       )) {
         // Refine boundary inside last 1-minute window.
         var low = elapsed;
@@ -184,6 +266,7 @@ class DiverState {
             minutes: delta,
             gas: gas,
             waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
           );
 
           if (midState.canDirectAscendToSurface(
@@ -192,6 +275,7 @@ class DiverState {
             gf: gfHigh,
             ascentRate: ascentRate,
             waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
           )) {
             low = mid;
             lowState = midState;
@@ -211,11 +295,21 @@ class DiverState {
   }
 
   /// Tissue state after breathing air at the surface for [minutes]
-  DiverState afterSurfaceInterval({required double minutes}) {
+  ///
+  /// [surfacePressure] is the pressure where the interval is spent.
+  DiverState afterSurfaceInterval({
+    required double minutes,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
     if (!(minutes >= 0)) {
       throw ArgumentError('Surface interval must not be negative');
     }
-    return loadConstantDepth(depth: 0, minutes: minutes, gas: Gas.air);
+    return loadConstantDepth(
+      depth: 0,
+      minutes: minutes,
+      gas: Gas.air,
+      surfacePressure: surfacePressure,
+    );
   }
 
   /// Apply gas loading for time at constant depth
@@ -224,14 +318,18 @@ class DiverState {
     required double minutes,
     required Gas gas,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     final newCompartments = compartments
-        .map((c) => c.loadConstantDepth(
-              depth: depth,
-              minutes: minutes,
-              gas: gas,
-              waterDensity: waterDensity,
-            ),)
+        .map(
+          (c) => c.loadConstantDepth(
+            depth: depth,
+            minutes: minutes,
+            gas: gas,
+            waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
+          ),
+        )
         .toList();
     return DiverState._(newCompartments);
   }
@@ -243,20 +341,26 @@ class DiverState {
     required double rate,
     required Gas gas,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     final newCompartments = compartments
-        .map((c) => c.loadDepthChange(
-              startDepth: startDepth,
-              endDepth: endDepth,
-              rate: rate,
-              gas: gas,
-              waterDensity: waterDensity,
-            ),)
+        .map(
+          (c) => c.loadDepthChange(
+            startDepth: startDepth,
+            endDepth: endDepth,
+            rate: rate,
+            gas: gas,
+            waterDensity: waterDensity,
+            surfacePressure: surfacePressure,
+          ),
+        )
         .toList();
     return DiverState._(newCompartments);
   }
 
   /// Get tissue loading summary for debugging
+  ///
+  /// Ceilings here and in [toString] assume sea level and EN13319 water.
   String get summary {
     final buffer = StringBuffer('DiverState:\n');
     for (final c in compartments) {
@@ -269,5 +373,6 @@ class DiverState {
   }
 
   @override
-  String toString() => 'DiverState(ceiling=${ceilingDepth(0.7).toStringAsFixed(1)}m)';
+  String toString() =>
+      'DiverState(ceiling=${ceilingDepth(0.7).toStringAsFixed(1)}m)';
 }

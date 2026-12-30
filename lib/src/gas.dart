@@ -59,6 +59,7 @@ class Gas {
   double mod({
     double maxPpO2 = 1.4,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     // ppO2 = fO2 * ambientPressure
     // maxPpO2 = fO2 * (MOD * barPerMeter + surfacePressure)
@@ -70,31 +71,52 @@ class Gas {
   ///
   /// Assumes N2 and O2 are equally narcotic (Narcotic Equivalent of Air model)
   /// He is considered non-narcotic
-  double end(double depth, {WaterDensity waterDensity = defaultWaterDensity}) {
-    final ambientPressure = waterDensity.depthToPressure(depth);
+  double end(
+    double depth, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final ambientPressure =
+        waterDensity.depthToPressure(depth, surfacePressure: surfacePressure);
     final narcoticFraction = fO2 + fN2; // He is not narcotic
     final narcoticPressure = narcoticFraction * ambientPressure;
     // END is depth where air would have same narcotic pressure
-    return waterDensity.pressureToDepth(narcoticPressure);
+    return waterDensity.pressureToDepth(
+      narcoticPressure,
+      surfacePressure: surfacePressure,
+    );
   }
 
   /// Partial pressure of O2 at given depth
-  double ppO2(double depth, {WaterDensity waterDensity = defaultWaterDensity}) {
-    final ambientPressure = waterDensity.depthToPressure(depth);
+  double ppO2(
+    double depth, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final ambientPressure =
+        waterDensity.depthToPressure(depth, surfacePressure: surfacePressure);
     return fO2 * ambientPressure;
   }
 
   /// Partial pressure of N2 at given depth (alveolar, accounting for water vapor)
-  double ppN2Alveolar(double depth,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
-    final ambientPressure = waterDensity.depthToPressure(depth);
+  double ppN2Alveolar(
+    double depth, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final ambientPressure =
+        waterDensity.depthToPressure(depth, surfacePressure: surfacePressure);
     return fN2 * (ambientPressure - waterVaporPressure);
   }
 
   /// Partial pressure of He at given depth (alveolar, accounting for water vapor)
-  double ppHeAlveolar(double depth,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
-    final ambientPressure = waterDensity.depthToPressure(depth);
+  double ppHeAlveolar(
+    double depth, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
+    final ambientPressure =
+        waterDensity.depthToPressure(depth, surfacePressure: surfacePressure);
     return fHe * (ambientPressure - waterVaporPressure);
   }
 
@@ -104,15 +126,23 @@ class Gas {
   String? validateAtDepth(
     double depth, {
     double maxPpO2 = 1.4,
-    double minPpO2 = minBreathablePpO2,
+    double? minPpO2,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
-    final ppO2AtDepth = ppO2(depth, waterDensity: waterDensity);
+    final ppO2AtDepth = ppO2(
+      depth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
     if (ppO2AtDepth > maxPpO2) {
       return 'ppO2 too high: ${ppO2AtDepth.toStringAsFixed(2)} bar (max $maxPpO2)';
     }
-    if (ppO2AtDepth < minPpO2) {
-      return 'ppO2 too low: ${ppO2AtDepth.toStringAsFixed(2)} bar (min $minPpO2)';
+    // Tolerance only for the default, which may equal the ppO2 of air exactly.
+    final minimum = minPpO2 ??
+        minPpO2AtSurfacePressure(surfacePressure) - comparisonTolerance;
+    if (ppO2AtDepth < minimum) {
+      return 'ppO2 too low: ${ppO2AtDepth.toStringAsFixed(2)} bar (min ${minimum.toStringAsFixed(2)})';
     }
     return null;
   }

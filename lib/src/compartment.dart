@@ -28,10 +28,13 @@ class TissueCompartment {
   });
 
   /// Create compartment saturated at surface with air
-  factory TissueCompartment.saturatedAtSurface(CompartmentData data) {
+  factory TissueCompartment.saturatedAtSurface(
+    CompartmentData data, {
+    double surfacePressure = defaultSurfacePressure,
+  }) {
     // Surface saturation with air (78% N2)
     // Alveolar pressure = (ambient - water vapor) * fraction
-    const pN2 = 0.79 * (surfacePressure - waterVaporPressure);
+    final pN2 = 0.79 * (surfacePressure - waterVaporPressure);
     return TissueCompartment(data: data, pN2: pN2, pHe: 0.0);
   }
 
@@ -75,8 +78,11 @@ class TissueCompartment {
   /// [gf] - Gradient factor to use
   /// [waterDensity] - Water density for pressure calculation
   /// Returns 0 if no decompression required
-  double ceilingDepth(double gf,
-      {WaterDensity waterDensity = defaultWaterDensity,}) {
+  double ceilingDepth(
+    double gf, {
+    WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
+  }) {
     // Ceiling pressure = (pInert - a * gf) * b / (gf + b - gf * b)
     // Simplified: ceiling = (pInert - a * gf) / (gf/b + 1 - gf)
     final ceiling = (pInert - combinedA * gf) / (gf / combinedB + 1 - gf);
@@ -86,7 +92,10 @@ class TissueCompartment {
     }
 
     // Convert pressure to depth (meters)
-    return waterDensity.pressureToDepth(ceiling);
+    return waterDensity.pressureToDepth(
+      ceiling,
+      surfacePressure: surfacePressure,
+    );
   }
 
   /// Gradient factor currently used (how close to M-value)
@@ -108,9 +117,18 @@ class TissueCompartment {
     required double minutes,
     required Gas gas,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
-    final ppN2Alv = gas.ppN2Alveolar(depth, waterDensity: waterDensity);
-    final ppHeAlv = gas.ppHeAlveolar(depth, waterDensity: waterDensity);
+    final ppN2Alv = gas.ppN2Alveolar(
+      depth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
+    final ppHeAlv = gas.ppHeAlveolar(
+      depth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
 
     final newPN2 = _schreiner(pN2, ppN2Alv, data.n2K, minutes);
     final newPHe = _schreiner(pHe, ppHeAlv, data.heK, minutes);
@@ -127,6 +145,7 @@ class TissueCompartment {
     required double rate, // m/min (positive = descent, negative = ascent)
     required Gas gas,
     WaterDensity waterDensity = defaultWaterDensity,
+    double surfacePressure = defaultSurfacePressure,
   }) {
     if (rate == 0 || startDepth == endDepth) {
       return this;
@@ -137,16 +156,34 @@ class TissueCompartment {
 
     // For depth changes, we use the Schreiner equation with rate term
     // This is more accurate than averaging
-    final ppN2Start = gas.ppN2Alveolar(startDepth, waterDensity: waterDensity);
-    final ppN2End = gas.ppN2Alveolar(endDepth, waterDensity: waterDensity);
-    final ppHeStart = gas.ppHeAlveolar(startDepth, waterDensity: waterDensity);
-    final ppHeEnd = gas.ppHeAlveolar(endDepth, waterDensity: waterDensity);
+    final ppN2Start = gas.ppN2Alveolar(
+      startDepth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
+    final ppN2End = gas.ppN2Alveolar(
+      endDepth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
+    final ppHeStart = gas.ppHeAlveolar(
+      startDepth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
+    final ppHeEnd = gas.ppHeAlveolar(
+      endDepth,
+      waterDensity: waterDensity,
+      surfacePressure: surfacePressure,
+    );
 
     final n2Rate = (ppN2End - ppN2Start) / minutes;
     final heRate = (ppHeEnd - ppHeStart) / minutes;
 
-    final newPN2 = _schreinerWithRate(pN2, ppN2Start, n2Rate, data.n2K, minutes);
-    final newPHe = _schreinerWithRate(pHe, ppHeStart, heRate, data.heK, minutes);
+    final newPN2 =
+        _schreinerWithRate(pN2, ppN2Start, n2Rate, data.n2K, minutes);
+    final newPHe =
+        _schreinerWithRate(pHe, ppHeStart, heRate, data.heK, minutes);
 
     return TissueCompartment(data: data, pN2: newPN2, pHe: newPHe);
   }
@@ -160,7 +197,12 @@ class TissueCompartment {
   ///
   /// P(t) = P_alv_0 + R*(t - 1/k) + (P_0 - P_alv_0 + R/k) * e^(-k*t)
   double _schreinerWithRate(
-      double p0, double pAlv0, double rate, double k, double t,) {
+    double p0,
+    double pAlv0,
+    double rate,
+    double k,
+    double t,
+  ) {
     return pAlv0 +
         rate * (t - 1 / k) +
         (p0 - pAlv0 + rate / k) * math.exp(-k * t);
