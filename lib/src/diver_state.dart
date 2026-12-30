@@ -210,6 +210,14 @@ class DiverState {
     return double.infinity;
   }
 
+  /// Tissue state after breathing air at the surface for [minutes]
+  DiverState afterSurfaceInterval({required double minutes}) {
+    if (!(minutes >= 0)) {
+      throw ArgumentError('Surface interval must not be negative');
+    }
+    return loadConstantDepth(depth: 0, minutes: minutes, gas: Gas.air);
+  }
+
   /// Apply gas loading for time at constant depth
   DiverState loadConstantDepth({
     required double depth,

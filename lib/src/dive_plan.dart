@@ -64,6 +64,12 @@ class DivePlanInput {
   /// Water density for depth/pressure calculations
   final WaterDensity waterDensity;
 
+  /// Tissue state at the start of the dive
+  ///
+  /// For a repetitive dive, pass [DivePlanResult.finalState] of the previous
+  /// dive after [DiverState.afterSurfaceInterval]. Null means a first dive.
+  final DiverState? initialState;
+
   /// Create dive plan with multi-level profile
   const DivePlanInput.multiLevel({
     required this.levels,
@@ -74,6 +80,7 @@ class DivePlanInput {
     this.ascentRate = defaultAscentRate,
     this.lastStopDepth = 3.0,
     this.waterDensity = defaultWaterDensity,
+    this.initialState,
   })  : _depth = null,
         _bottomTime = null;
 
@@ -88,6 +95,7 @@ class DivePlanInput {
     this.ascentRate = defaultAscentRate,
     this.lastStopDepth = 3.0,
     this.waterDensity = defaultWaterDensity,
+    this.initialState,
   })  : _depth = depth,
         _bottomTime = bottomTime,
         levels = const [];
@@ -372,6 +380,15 @@ class DivePlanResult {
     );
   }
 
+  final DiverState? _finalState;
+
+  /// Tissue state on surfacing, the starting point for a repetitive dive
+  ///
+  /// Throws [StateError] if the result was built without a final state.
+  DiverState get finalState =>
+      _finalState ??
+      (throw StateError('This result was created without a final state'));
+
   /// Tissue state on arrival at the last level
   final DiverState? lastLevelArrival;
 
@@ -385,7 +402,8 @@ class DivePlanResult {
     required this.runtime,
     this.lastLevelArrival,
     this.lastLevelGas,
-  });
+    DiverState? finalState,
+  }) : _finalState = finalState;
 
   @override
   String toString() {

@@ -2,7 +2,7 @@ name: buhlmann
 description: >-
   Bühlmann ZHL-16C decompression algorithm with gradient factors, trimix and
   multi-level dive planning. Pure Dart, no runtime dependencies.
-version: 1.0.0
+version: 1.1.0
 repository: https://github.com/pwasiewicz/B-hlmann-Deco-Algorithm
 issue_tracker: https://github.com/pwasiewicz/B-hlmann-Deco-Algorithm/issues
 topics:

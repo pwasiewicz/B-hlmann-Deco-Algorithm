@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Repetitive dives: `DivePlanInput.initialState`, `DivePlanResult.finalState` and
+  `DiverState.afterSurfaceInterval`
+- `requiresDeco` accepts an `initialState`
+
 ## 1.0.0
 
 First public release.

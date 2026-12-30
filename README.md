@@ -18,6 +18,7 @@ in Flutter apps, on servers and in command-line tools.
 - Full schedules with stops, gas switches, runtime and time to surface
 - Travel, bottom and deco gases
 - Multi-level profiles, with an optional gas per level
+- Repetitive dives with surface intervals
 - Fresh, EN13319 and salt water
 
 ## Installation
@@ -110,6 +111,28 @@ final plan = algorithm.calculateDecoSchedule(
 );
 ```
 
+### Repetitive dives
+
+Pass the tissue state left by the previous dive, after the surface interval:
+
+```dart
+final first = algorithm.calculateDecoSchedule(firstInput);
+final rested = first.finalState.afterSurfaceInterval(minutes: 90);
+
+final second = algorithm.calculateDecoSchedule(
+  DivePlanInput(
+    depth: 25,
+    bottomTime: 30,
+    gfLow: 0.30,
+    gfHigh: 0.70,
+    gases: [GasSwitch(gas: Gas.air)],
+    initialState: rested,
+  ),
+);
+```
+
+`calculateNdl` and `requiresDeco` accept the same `initialState`.
+
 You can run the example with `dart run example/buhlmann_example.dart`.
 
 ## How it plans
@@ -138,8 +161,7 @@ They compare within tolerances, since planners distribute shallow stop time diff
 
 ## Known limitations
 
-- **Schedules assume a first dive at sea level.** Repetitive dives and altitude are
-  not supported. `calculateNdl` does accept an `initialState`.
+- **Schedules assume a dive at sea level.** Altitude is not supported.
 - **Open circuit only.** There is no CCR or SCR support, and no CNS/OTU or gas
   consumption tracking.
 - **No saturation dives.** Plans with a stop longer than 300 minutes are rejected.

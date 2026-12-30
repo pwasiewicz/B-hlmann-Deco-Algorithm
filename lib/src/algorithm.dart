@@ -66,7 +66,7 @@ class BuhlmannAlgorithm {
 
     final state = _ScheduleState(
       waterDensity: input.waterDensity,
-      diver: DiverState.surfaceSaturated(),
+      diver: input.initialState ?? DiverState.surfaceSaturated(),
       currentGas: input.travelGas,
     );
 
@@ -99,6 +99,7 @@ class BuhlmannAlgorithm {
       runtime: state.runtime,
       lastLevelArrival: state.lastLevelArrival,
       lastLevelGas: state.lastLevelGas,
+      finalState: state.diver,
     );
   }
 
@@ -601,6 +602,7 @@ class BuhlmannAlgorithm {
     required Gas gas,
     double gfHigh = 1.0,
     double ascentRate = defaultAscentRate,
+    DiverState? initialState,
     WaterDensity waterDensity = defaultWaterDensity,
   }) {
     final ndl = calculateNdl(
@@ -608,6 +610,7 @@ class BuhlmannAlgorithm {
       gas: gas,
       gfHigh: gfHigh,
       ascentRate: ascentRate,
+      initialState: initialState,
       waterDensity: waterDensity,
     );
     return bottomTime > ndl;
